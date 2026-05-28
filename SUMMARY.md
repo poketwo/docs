@@ -27,3 +27,8 @@
 
 * [Moves & Movesets](battling/moves-and-movesets.md)
 * [Battles](battling/battles.md)
+
+## API
+
+* [Authentication](api/authentication.md)
+* [Rate Limiting](api/rate-limiting.md)
