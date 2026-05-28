@@ -14,7 +14,7 @@ The Pokétwo API supports two authentication methods: **API key authentication**
 
 ## API Key Authentication
 
-API keys provide a simple way to authenticate requests. Each key is tied to your account and grants access based on the scopes you configure when creating it.
+API keys provide a simple way to authenticate requests. Each key is **scoped per-bot** — meaning every bot registered under your account has its own independent set of API keys. Keys created for one bot cannot be used to access resources belonging to another bot.
 
 ### Obtaining an API Key
 
@@ -183,6 +183,28 @@ tokens = response.json()
 new_access_token = tokens["access_token"]
 ```
 
+### Revoking Tokens
+
+To revoke an access or refresh token (e.g. when a user logs out), send a POST request to the revocation endpoint.
+
+```bash
+curl -X POST https://poketwo.net/oauth/revoke \
+  -d "token=TOKEN_TO_REVOKE" \
+  -d "client_id=YOUR_CLIENT_ID" \
+  -d "client_secret=YOUR_CLIENT_SECRET"
+```
+
+A successful revocation returns an HTTP 200 with an empty body. Revoking a refresh token also invalidates any access tokens issued from it.
+
+### OAuth Endpoints Reference
+
+| Endpoint                              | Method | Description                                      |
+| ------------------------------------- | ------ | ------------------------------------------------ |
+| `https://poketwo.net/oauth/authorize` | GET    | Authorization page — redirect users here.        |
+| `https://poketwo.net/oauth/token`     | POST   | Exchange auth codes, refresh tokens.             |
+| `https://poketwo.net/oauth/revoke`    | POST   | Revoke an access or refresh token.               |
+| `https://api.poketwo.net/v1/user/me`  | GET    | Fetch the authenticated user's profile.          |
+
 ## Security Best Practices
 
 1. **Never expose secrets client-side.** API keys, client secrets, and refresh tokens must only be used in server-side code. Never embed them in frontend JavaScript, mobile apps, or public repositories.
@@ -209,6 +231,70 @@ new_access_token = tokens["access_token"]
 7. **Handle token expiry gracefully.** Implement automatic token refresh logic so your application can recover from expired tokens without user intervention.
 
 8. **Revoke tokens on logout.** When a user logs out of your application, revoke their access and refresh tokens to prevent unauthorized reuse.
+
+## Webhook Signature Verification
+
+If you register webhooks to receive event notifications, Pokétwo signs every webhook payload so you can verify it was not tampered with in transit. Each webhook request includes an `X-Signature-256` header containing an HMAC-SHA256 signature of the request body, computed using your webhook secret.
+
+### Verifying the Signature
+
+#### Python
+
+```python
+import hashlib
+import hmac
+from flask import Flask, request, abort
+
+app = Flask(__name__)
+WEBHOOK_SECRET = os.environ["POKETWO_WEBHOOK_SECRET"]
+
+@app.route("/webhook", methods=["POST"])
+def handle_webhook():
+    signature = request.headers.get("X-Signature-256", "")
+    expected = "sha256=" + hmac.new(
+        WEBHOOK_SECRET.encode(),
+        request.data,
+        hashlib.sha256,
+    ).hexdigest()
+
+    if not hmac.compare_digest(signature, expected):
+        abort(403, "Invalid signature")
+
+    payload = request.json
+    # Process the event...
+    return "", 200
+```
+
+#### JavaScript (Node.js)
+
+```javascript
+const crypto = require("crypto");
+const express = require("express");
+const app = express();
+
+const WEBHOOK_SECRET = process.env.POKETWO_WEBHOOK_SECRET;
+
+app.post("/webhook", express.raw({ type: "application/json" }), (req, res) => {
+  const signature = req.headers["x-signature-256"] || "";
+  const expected =
+    "sha256=" +
+    crypto.createHmac("sha256", WEBHOOK_SECRET).update(req.body).digest("hex");
+
+  if (
+    !crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
+  ) {
+    return res.status(403).send("Invalid signature");
+  }
+
+  const payload = JSON.parse(req.body);
+  // Process the event...
+  res.sendStatus(200);
+});
+```
+
+{% hint style="danger" %}
+Always use constant-time comparison functions (`hmac.compare_digest` in Python, `crypto.timingSafeEqual` in Node.js) when verifying signatures. Standard string equality checks are vulnerable to timing attacks.
+{% endhint %}
 
 {% hint style="info" %}
 For questions about authentication or to report a security issue, reach out at [discord.gg/poketwo](https://discord.gg/poketwo).
